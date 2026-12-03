@@ -1,15 +1,19 @@
 name = "shipchamber-api"
 main = "src/index.js"
 compatibility_date = "2025-06-01"
-account_id = "ed43fb9aedda947029c20ca03959f8da"
+account_id = "b11e381ce243ff26a6592d43e16894b7"
 workers_dev = true
 
 [[d1_databases]]
 binding = "DB"
 database_name = "shipchamber-licenses"
-database_id = "bc64c5ff-3195-41b7-8fd1-92952c4ace49"
+database_id = "2fa4d188-adc7-4899-8d91-251c08c05a0d"
 
 [vars]
 GITHUB_REPO = "bytepassperks/shipchamber"
 MAX_INSTALLS_PER_LICENSE = "5"
-# Secrets (set with `wrangler secret put`): DODO_WEBHOOK_SECRET, DODO_API_KEY, ADMIN_TOKEN
+
+# Secrets (set with `wrangler secret put`):
+#   ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_ORIGINS, ADMIN_TOKEN,
+#   DODO_API_KEY, DODO_WEBHOOK_SECRET,
+#   RESEND_API_KEY, MAIL_FROM, MAIL_REPLY_TO

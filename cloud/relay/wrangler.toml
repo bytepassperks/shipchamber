@@ -1,7 +1,7 @@
 name = "shipchamber-relay"
 main = "src/index.js"
 compatibility_date = "2025-06-01"
-account_id = "ed43fb9aedda947029c20ca03959f8da"
+account_id = "b11e381ce243ff26a6592d43e16894b7"
 workers_dev = true
 
 [[durable_objects.bindings]]
