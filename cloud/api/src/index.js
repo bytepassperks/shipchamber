@@ -558,11 +558,11 @@ var licenseDeactivate = /* @__PURE__ */ __name(async (request, env) => {
 }, "licenseDeactivate");
 var licenseClaim = /* @__PURE__ */ __name(async (request, env) => {
   const url = new URL(request.url);
-  const paymentId = url.searchParams.get("payment_id");
+  const paymentId = url.searchParams.get("payment_id") || url.searchParams.get("order_id") || url.searchParams.get("checkout_id");
   if (!paymentId || paymentId.length > 128) return fail2(400, "invalid", "payment_id is required.");
   const row = await env.DB.prepare(
-    "SELECT key, email, status FROM licenses WHERE payment_id = ?"
-  ).bind(paymentId).first();
+    "SELECT key, email, status FROM licenses WHERE payment_id = ? OR checkout_id = ?"
+  ).bind(paymentId, paymentId).first();
   if (!row) return fail2(404, "pending", "We have not received this payment yet. Give it a few seconds and refresh.");
   return json2({ key: row.key, email: row.email, status: row.status });
 }, "licenseClaim");
@@ -703,6 +703,61 @@ var pushSend = /* @__PURE__ */ __name(async (_request, env) => {
   if (!env.APNS_KEY_ID) return fail2(501, "push_unavailable", "Push relay is not configured for this deployment.");
   return fail2(501, "push_unavailable", "Push relay is not configured for this deployment.");
 }, "pushSend");
+var creemWebhook = /* @__PURE__ */ __name(async (request, env) => {
+  if (!env.CREEM_WEBHOOK_SECRET) return fail2(503, "not_configured", "Creem webhook is not configured.");
+  const raw = await request.text();
+  const signature = request.headers.get("creem-signature") || "";
+  const hmacKey = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.CREEM_WEBHOOK_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = await crypto.subtle.sign("HMAC", hmacKey, new TextEncoder().encode(raw));
+  const expected = Array.from(new Uint8Array(mac), (b) => b.toString(16).padStart(2, "0")).join("");
+  if (!timingSafeEqual(expected, signature)) return fail2(401, "bad_signature", "Invalid signature.");
+  let event;
+  try {
+    event = JSON.parse(raw);
+  } catch {
+    return fail2(400, "bad_json", "Invalid JSON.");
+  }
+  const type = event?.eventType;
+  const obj = event?.object || {};
+  if (type === "checkout.completed") {
+    const order = obj.order || {};
+    const product = obj.product || {};
+    const customer = obj.customer || {};
+    if (env.CREEM_PRODUCT_ID && product.id !== env.CREEM_PRODUCT_ID) return json2({ ok: true, ignored: "product" });
+    if (order.status && order.status !== "paid") return json2({ ok: true, ignored: "status" });
+    const paymentId = order.id || obj.id;
+    if (!paymentId) return fail2(400, "bad_event", "Missing order id.");
+    const existing = await env.DB.prepare("SELECT id FROM licenses WHERE payment_id = ? OR checkout_id = ?").bind(paymentId, obj.id || null).first();
+    if (existing) return json2({ ok: true, duplicate: true, licenseId: existing.id });
+    const id = crypto.randomUUID();
+    const key = generateKey();
+    const now = Date.now();
+    const email = typeof customer.email === "string" ? customer.email.trim().toLowerCase() : null;
+    const amount = Number(order.amount_paid ?? order.amount ?? 0) || null;
+    const currency = order.currency || null;
+    await env.DB.prepare(
+      "INSERT INTO licenses (id, key, email, payment_id, checkout_id, status, tier, max_installs, expires_at, note, created_at, updated_at, amount_cents, currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(id, key, email, paymentId, obj.id || null, "active", "lifetime", null, null, "creem", now, now, amount, currency).run();
+    await audit(env, "creem-webhook", "license_created", id, { email, paymentId, checkoutId: obj.id || null, amount, currency });
+    const license = await getLicense(env, id);
+    if (email) await sendLicenseEmail(env, "issued", license);
+    return json2({ ok: true, licenseId: id });
+  }
+  if (type === "refund.created" || type === "dispute.created") {
+    const order = obj.order || {};
+    const paymentId = order.id;
+    if (paymentId) {
+      const row = await env.DB.prepare("SELECT id FROM licenses WHERE payment_id = ?").bind(paymentId).first();
+      if (row) {
+        const now = Date.now();
+        await env.DB.prepare("UPDATE licenses SET status = 'revoked', revoked_at = ?, updated_at = ? WHERE id = ?").bind(now, now, row.id).run();
+        await audit(env, "creem-webhook", "license_updated", row.id, { reason: type });
+      }
+    }
+    return json2({ ok: true });
+  }
+  return json2({ ok: true, ignored: type || "unknown" });
+}, "creemWebhook");
 var index_default = {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
@@ -715,6 +770,7 @@ var index_default = {
     if (post && pathname === "/v1/license/deactivate") return licenseDeactivate(request, env);
     if (request.method === "GET" && pathname === "/v1/license/claim") return licenseClaim(request, env);
     if (post && pathname === "/v1/webhooks/dodo") return dodoWebhook(request, env);
+    if (post && pathname === "/v1/webhooks/creem") return creemWebhook(request, env);
     if (post && pathname === "/v1/update/check") return updateCheck(request, env, ctx);
     if (post && pathname === "/v1/push/send") return pushSend(request, env);
     return fail2(404, "not_found", "No such endpoint.");

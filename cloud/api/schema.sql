@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS licenses (
   email TEXT,
   customer_id TEXT,
   payment_id TEXT UNIQUE,
+  checkout_id TEXT,
   product_id TEXT,
   status TEXT NOT NULL DEFAULT 'active', -- active | revoked
   created_at INTEGER NOT NULL,

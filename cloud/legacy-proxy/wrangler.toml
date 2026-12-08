@@ -1,0 +1,5 @@
+name = "shipchamber-api"
+main = "index.js"
+compatibility_date = "2025-06-01"
+account_id = "ed43fb9aedda947029c20ca03959f8da"
+workers_dev = true
