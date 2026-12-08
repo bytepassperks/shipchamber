@@ -770,7 +770,12 @@ var index_default = {
     if (post && pathname === "/v1/license/deactivate") return licenseDeactivate(request, env);
     if (request.method === "GET" && pathname === "/v1/license/claim") return licenseClaim(request, env);
     if (post && pathname === "/v1/webhooks/dodo") return dodoWebhook(request, env);
-    if (post && pathname === "/v1/webhooks/creem") return creemWebhook(request, env);
+    if (post && pathname === "/v1/webhooks/creem") {
+      const res = await creemWebhook(request, env);
+      const headers = new Headers(res.headers);
+      headers.set("cache-control", "no-store");
+      return new Response(res.body, { status: res.status, headers });
+    }
     if (post && pathname === "/v1/update/check") return updateCheck(request, env, ctx);
     if (post && pathname === "/v1/push/send") return pushSend(request, env);
     return fail2(404, "not_found", "No such endpoint.");
